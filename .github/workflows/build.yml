@@ -10,20 +10,20 @@ on:
         type: choice
         options:
           - bakasu
-          - ksu
-          - ksunext
-          - resukisu
-          - vanilla
   push:
     branches: [ main ]
     paths:
+      - 'crypto/**'
       - 'fs/**'
       - 'include/**'
+      - 'lib/**'
       - 'kernel/**'
       - 'security/**'
       - 'block/**'
       - 'drivers/**'
       - 'arch/arm64/configs/**'
+      - 'scripts/**'
+      - 'build-rely.sh'
       - 'Makefile'
       - '.github/workflows/build.yml'
 
@@ -44,17 +44,16 @@ jobs:
       - name: Checkout kernel source
         uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Checkout submodules explicitly (KSU needs .git)
+      - name: Initialize local git metadata for vendored KSU sources
         run: |
           set -e
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           cd "$GITHUB_WORKSPACE"
-          git submodule update --init --recursive --depth=1
-          # BakaSU 的 Kbuild 强制要求 <ksu_dir>/../.git 存在且可 rev-list
+          # BakaSU 的 Kbuild 强制要求 <ksu_dir>/../.git 存在且可 rev-list；
+          # KSU 源码是 vendored 文件，不使用 git submodule。
           for d in KernelSU KernelSU-Next BakaSU; do
             if [ ! -e "$d/.git" ]; then
               echo "::warning:: $d lacks .git — creating local repo for BakaSU Kbuild"
@@ -118,11 +117,10 @@ jobs:
                CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
                ${DEVICE}_defconfig
 
-          # 用 merge_cfg.py 而不是上游 merge_config.sh：
-          # 上游脚本不处理 fragment 里的 '# CONFIG_X is not set' 行，
-          # 而 root/*.config 正是用这种写法关闭互斥选项的。
-          python3 scripts/kconfig/merge_cfg.py out/.config \
-               arch/arm64/configs/root/$VARIANT.config \
+          # merge_config.sh 会合并 CONFIG_X=y 与 '# CONFIG_X is not set'，
+          # 后者用于明确关闭 root provider choice 中的其它选项。
+          ./scripts/kconfig/merge_config.sh -m -O out \
+               out/.config arch/arm64/configs/root/$VARIANT.config \
                arch/arm64/configs/hydrogen_zram.config
 
           make O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
@@ -136,6 +134,9 @@ jobs:
                Image.gz
 
           echo "kernel.release = $(cat out/include/config/kernel.release)"
+
+      - name: Audit build outputs and required config
+        run: bash scripts/ci-gate.sh out
 
       - name: Package AnyKernel3 zip
         run: |
@@ -153,6 +154,17 @@ jobs:
           mkdir -p artifacts
           mv "$ZIPNAME" artifacts/
           ls -l artifacts/
+
+      - name: Audit AnyKernel3 artifact
+        run: |
+          set -euo pipefail
+          ZIP=$(find artifacts -maxdepth 1 -type f -name '*.zip' -print -quit)
+          test -n "$ZIP"
+          unzip -t "$ZIP"
+          unzip -Z1 "$ZIP" | grep -q '^Image.gz$'
+          unzip -Z1 "$ZIP" | grep -q '^dtb.img$'
+          unzip -Z1 "$ZIP" | grep -q '^dtbo.img$'
+          sha256sum "$ZIP"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

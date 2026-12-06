@@ -1,0 +1,99 @@
+#!/bin/sh
+# CI 门禁：只检查当前 workflow 目标 bakasu 变体的配置和构建产物。
+# 任一硬性条件失败即非零退出，后续打包步骤不会执行。
+set -eu
+OUT=${1:-out}
+CFG=$OUT/.config
+REL=$OUT/include/config/kernel.release
+IMG=$OUT/arch/arm64/boot/Image.gz
+MAP=$OUT/System.map
+FAIL=0
+
+pass() { printf '[PASS] %s\n' "$1"; }
+fail() { printf '[FAIL] %s\n' "$1"; FAIL=$((FAIL + 1)); }
+require_y() {
+    if grep -qx "$1=y" "$CFG"; then pass "$1=y"; else fail "$1 应为 y"; fi
+}
+require_n() {
+    if grep -qx "# $1 is not set" "$CFG"; then pass "$1=n"; else fail "$1 应关闭"; fi
+}
+require_file() {
+    if [ -s "$1" ]; then pass "$1 ($(wc -c < "$1") bytes)"; else fail "缺失或为空：$1"; fi
+}
+
+printf '%s\n' '=== variant / root ==='
+for c in CONFIG_ROOT CONFIG_ROOT_RSS CONFIG_KSU CONFIG_KSU_SUSFS \
+         CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT \
+         CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+         CONFIG_KSU_SUSFS_SUS_MAP CONFIG_KSU_SUSFS_SPOOF_UNAME \
+         CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER CONFIG_KSU_MULTI_MANAGER_SUPPORT; do
+    require_y "$c"
+done
+require_n CONFIG_KSU_TRACEPOINT_HOOK
+require_n CONFIG_KSU_MANUAL_HOOK
+
+printf '%s\n' '=== zram ==='
+require_y CONFIG_ZRAM
+require_y CONFIG_ZSMALLOC
+require_y CONFIG_CRYPTO_ZSTD
+require_y CONFIG_ZSTD_COMMON
+require_y CONFIG_ZSTD_COMPRESS
+require_y CONFIG_ZSTD_DECOMPRESS
+require_y CONFIG_CRYPTO_LZ4HC
+require_n CONFIG_CRYPTO_DEFLATE
+require_n CONFIG_CRYPTO_842
+
+printf '%s\n' '=== Zstandard source version ==='
+ZSTD_HEADER="$(dirname "$0")/../include/linux/zstd_lib.h"
+if grep -Eq '^#define ZSTD_VERSION_MAJOR[[:space:]]+1$' "$ZSTD_HEADER" && \
+   grep -Eq '^#define ZSTD_VERSION_MINOR[[:space:]]+6$' "$ZSTD_HEADER" && \
+   grep -Eq '^#define ZSTD_VERSION_RELEASE[[:space:]]+0$' "$ZSTD_HEADER"; then
+    pass 'Zstandard v1.6.0'
+else
+    fail 'Zstandard source version is not v1.6.0'
+fi
+
+printf '%s\n' '=== SUSFS source version ==='
+if grep -q '^#define SUSFS_VERSION "v2.4.0"$' "$(dirname "$0")/../include/linux/susfs.h"; then
+    pass 'SUSFS_VERSION=v2.4.0'
+else
+    fail 'SUSFS 头文件版本不是 v2.4.0'
+fi
+
+printf '%s\n' '=== kernel release ==='
+if [ -s "$REL" ]; then
+    r=$(cat "$REL")
+    printf '[INFO] kernel.release=%s\n' "$r"
+    case "$r" in
+        4.14.357-Rely-XcyLoveRely*) pass '版本串与用户指定值一致' ;;
+        *) fail "内核版本串不符：$r" ;;
+    esac
+else
+    fail "缺少 $REL"
+fi
+
+printf '%s\n' '=== build outputs ==='
+require_file "$IMG"
+require_file "$OUT/vmlinux"
+require_file "$MAP"
+require_file prebuilts/dtb.img
+require_file prebuilts/dtbo.img
+if [ -s "$IMG" ]; then
+    if gzip -t "$IMG"; then pass 'Image.gz gzip 完整性'; else fail 'Image.gz gzip 校验失败'; fi
+fi
+
+printf '%s\n' '=== required linked symbols ==='
+if [ -s "$MAP" ]; then
+    for s in susfs_init susfs_is_current_ksu_domain susfs_is_inode_sus_kstat \
+             statfs_by_dentry_wrapper calculate_f_flags_wrapper \
+             susfs_is_priority_uid_filtered \
+             ksu_handle_execveat ksu_handle_faccessat ksu_handle_stat \
+             ksu_handle_sys_read ksu_handle_sys_reboot ksu_handle_setresuid \
+             zstd_get_params zstd_compress_stream zstd_decompress_stream \
+             zstd_init_dstream; do
+        if grep -qw "$s" "$MAP"; then pass "symbol $s"; else fail "缺少 symbol $s"; fi
+    done
+fi
+
+printf '门禁结果：%d 项失败\n' "$FAIL"
+[ "$FAIL" -eq 0 ]

@@ -124,21 +124,26 @@ int vfs_statfs(const struct path *path, struct kstatfs *buf)
 {
 	int error;
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-	/* v2.4.0：sus_kstat 伪造优先，buf->f_flags 由 susfs_statfs_by_dentry() 处理 */
-	if (susfs_is_current_app_uid()) {
-		struct inode *susfs_kstat_inode = d_backing_inode(path->dentry);
-		bool is_fuse = false;
-
-		if (susfs_is_inode_sus_kstat(susfs_kstat_inode, &is_fuse))
-			return susfs_statfs_by_dentry(path->dentry, path->mnt, buf, &is_fuse);
-	}
-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	struct inode *susfs_kstat_inode;
+	bool is_fuse = false;
+#endif
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 	struct vfsmount *no_sus_vfsmnt = NULL;
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 #ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 	struct inode *inode = path->dentry->d_inode;
+#endif
 
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	/* v2.4.0：sus_kstat 伪造优先，buf->f_flags 由 susfs_statfs_by_dentry() 处理 */
+	if (susfs_is_current_app_uid()) {
+		susfs_kstat_inode = d_backing_inode(path->dentry);
+
+		if (susfs_is_inode_sus_kstat(susfs_kstat_inode, &is_fuse))
+			return susfs_statfs_by_dentry(path->dentry, path->mnt, buf, &is_fuse);
+	}
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
 	if (SUSFS_IS_INODE_OPEN_REDIRECT(inode)) {
 		if (susfs_open_redirect_spoof_vfs_statfs(inode, buf))
 			goto orig_flow;

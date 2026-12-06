@@ -3,8 +3,8 @@
 # Rely-XcyLoveRely —— 本地构建脚本
 #
 #   用法:
-#     ./build-rely.sh <variant>          # bakasu|ksu|ksunext|resukisu|vanilla
-#     ./build-rely.sh <variant> --clean
+#     ./build-rely.sh bakasu [--clean]
+#     (当前门禁与默认 CI 目标均针对 BakaSU + SUSFS v2.4.0)
 #
 #   依赖:
 #     - AOSP clang（默认从 android.googlesource.com 拉 clang-r563880c 到 ~/toolchains）
@@ -15,7 +15,6 @@
 set -euo pipefail
 
 KERNEL_NAME="Rely-XcyLoveRely"
-KERNEL_VERSION="v1.0"
 DEVICE="pissarro"
 CLANG_VERSION="clang-r563880c"
 TC_DIR="${TC_DIR:-$HOME/toolchains}"
@@ -31,15 +30,25 @@ for a in "$@"; do
 done
 
 case "$VARIANT" in
-  vanilla|ksu|ksunext|resukisu|bakasu) ;;
-  *) echo "不支持的变体: $VARIANT"; echo "可选: vanilla ksu ksunext resukisu bakasu"; exit 1 ;;
+  bakasu) ;;
+  *) echo "此仓库当前只支持已配置门禁的 bakasu 变体；收到: $VARIANT"; exit 1 ;;
 esac
 
 SRCTREE="$(cd "$(dirname "$0")" && pwd)"
 DATE=$(date '+%Y%m%d-%H%M')
-ZIPNAME="${KERNEL_NAME}Kernel-${KERNEL_VERSION}-${DEVICE}-${VARIANT}-${DATE}.zip"
+ZIPNAME="HydrogenKernel-${KERNEL_NAME}-${DEVICE}-${VARIANT}-${DATE}.zip"
 
 cd "$SRCTREE"
+
+# BakaSU 的 Kbuild 会检查 BakaSU/.git 并执行 git rev-list --count。
+# 仓库内收录的是源码快照，因此本地构建时为它生成本地快照仓库。
+if [ "$VARIANT" = "bakasu" ] && [ ! -e BakaSU/.git ]; then
+  git -C BakaSU init -q
+  git -C BakaSU config user.name "local-build"
+  git -C BakaSU config user.email "local-build@localhost"
+  git -C BakaSU add -A
+  git -C BakaSU commit -q -m "vendored BakaSU snapshot"
+fi
 
 # ---------------------------------------------------------------- 工具链
 if [ ! -d "$TC_DIR/$CLANG_VERSION" ]; then
@@ -58,29 +67,28 @@ export SUBARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-
 export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
-MAKE_ARGS="O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
-          CC=\"ccache clang\" CROSS_COMPILE=$CROSS_COMPILE \
-          CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32"
+MAKE_ARGS=(
+  O=out ARCH="$ARCH" SUBARCH="$SUBARCH" LLVM=1 LLVM_IAS=1
+  CC="ccache clang" CROSS_COMPILE="$CROSS_COMPILE"
+  CROSS_COMPILE_ARM32="$CROSS_COMPILE_ARM32"
+)
 
 if [ "$CLEAN" = true ]; then
   echo "==> 清理"
   rm -rf out
-  make mrproper
 fi
 
 # ---------------------------------------------------------------- 配置
 echo "==> ${DEVICE}_defconfig"
-make $MAKE_ARGS "${DEVICE}_defconfig"
+make "${MAKE_ARGS[@]}" "${DEVICE}_defconfig"
 
 echo "==> 合并变体配置 + zram 配置"
-# 用 merge_cfg.py 而不是上游 merge_config.sh：
-# 上游脚本不处理 fragment 里的 '# CONFIG_X is not set' 行，
-# 而 root/*.config 正是用这种写法关闭互斥选项的。
-python3 scripts/kconfig/merge_cfg.py out/.config \
+./scripts/kconfig/merge_config.sh -m -O out \
+    out/.config \
     "arch/arm64/configs/root/$VARIANT.config" \
     arch/arm64/configs/hydrogen_zram.config
 
-make $MAKE_ARGS olddefconfig
+make "${MAKE_ARGS[@]}" olddefconfig
 
 echo "==> 关键配置确认"
 grep -E "^(CONFIG_ROOT|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_TRACEPOINT_HOOK|CONFIG_CRYPTO_(ZSTD|LZ4HC|DEFLATE|842)|CONFIG_ZRAM)" out/.config || true
@@ -88,7 +96,10 @@ echo "    kernel.release = $(cat out/include/config/kernel.release)"
 
 # ---------------------------------------------------------------- 编译
 echo "==> 编译 Image.gz (-j$(nproc))"
-make -j"$(nproc)" $MAKE_ARGS Image.gz
+make -j"$(nproc)" "${MAKE_ARGS[@]}" Image.gz
+
+# 门禁未通过时退出，不进入打包步骤。
+bash scripts/ci-gate.sh out
 
 # ---------------------------------------------------------------- 打包
 echo "==> 打包 AnyKernel3"

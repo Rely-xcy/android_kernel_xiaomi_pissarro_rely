@@ -18,6 +18,11 @@
 #include <linux/pagemap.h>
 #include <linux/compat.h>
 
+#include "internal.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
+
 #ifdef CONFIG_KSU_SUSFS
 extern struct static_key_true ksu_su_compat_enabled;
 extern bool __ksu_is_allow_uid_for_current(uid_t uid);
@@ -28,7 +33,9 @@ extern int ksu_handle_stat(int *dfd, struct filename **filename, int *flags);
 #include <asm/unistd.h>
 
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-extern void susfs_sus_kstat_spoof_generic_fillattr(struct inode *inode, struct kstat *stat);
+extern bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
+extern void susfs_sus_kstat_spoof_generic_fillattr(struct inode *inode,
+						struct kstat *stat, u32 result_mask);
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 
 /**
@@ -55,10 +62,6 @@ void generic_fillattr(struct inode *inode, struct kstat *stat)
 	stat->ctime = inode->i_ctime;
 	stat->blksize = i_blocksize(inode);
 	stat->blocks = inode->i_blocks;
-#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-	susfs_sus_kstat_spoof_generic_fillattr(inode, stat);
-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-
 	if (IS_NOATIME(inode))
 		stat->result_mask &= ~STATX_ATIME;
 	if (IS_AUTOMOUNT(inode))
@@ -83,27 +86,30 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 		      u32 request_mask, unsigned int query_flags)
 {
 	struct inode *inode = d_backing_inode(path->dentry);
+	int error = 0;
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	u32 susfs_result_mask = 0;
+	bool is_fuse = false;
+#endif
 
 	memset(stat, 0, sizeof(*stat));
 	stat->result_mask |= STATX_BASIC_STATS;
 	request_mask &= STATX_ALL;
 	query_flags &= KSTAT_QUERY_FLAGS;
-	if (inode->i_op->getattr)
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-	{
-		int err = inode->i_op->getattr(path, stat, request_mask,
-					    query_flags);
-		if (!err)
-			susfs_sus_kstat_spoof_generic_fillattr(inode, stat);
-		return err;
-	}
-#else
-		return inode->i_op->getattr(path, stat, request_mask,
-					    query_flags);
-#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-
-	generic_fillattr(inode, stat);
-	return 0;
+	/* This tree has no kstat.mnt_id; keep SUSFS's discriminator out of the public result mask. */
+	if (susfs_is_current_app_uid() && susfs_is_inode_sus_kstat(inode, &is_fuse))
+		susfs_result_mask = is_fuse ? STATX_SUS_KSTAT_FUSE : STATX_SUS_KSTAT;
+#endif
+	if (inode->i_op->getattr)
+		error = inode->i_op->getattr(path, stat, request_mask, query_flags);
+	else
+		generic_fillattr(inode, stat);
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	if (!error && susfs_result_mask)
+		susfs_sus_kstat_spoof_generic_fillattr(inode, stat, susfs_result_mask);
+#endif
+	return error;
 }
 EXPORT_SYMBOL(vfs_getattr_nosec);
 
