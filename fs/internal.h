@@ -187,3 +187,11 @@ loff_t iomap_apply(struct inode *inode, loff_t pos, loff_t length,
 
 /* direct-io.c: */
 int sb_init_dio_done_wq(struct super_block *sb);
+
+/*
+ * namei.c: 供 fs/open.c 等使用（SUSFS 的 open-redirect 需要把改写后的
+ * struct filename 拿去解析路径）。上游 5.x 的 filename_lookup 本来就是
+ * 非 static 的，4.14 这里是 static，这里放开。
+ */
+int filename_lookup(int dfd, struct filename *name, unsigned flags,
+		    struct path *path, struct path *root);

@@ -377,7 +377,7 @@ static int input_get_disposition(struct input_dev *dev,
 	return disposition;
 }
 
-#ifdef KSU_SUCOMPAT_SM_MANUAL_HOOK_EXT
+#ifdef CONFIG_KSU_SUSFS
 extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code,
 					 int *value);
 #endif
@@ -387,7 +387,7 @@ static void input_handle_event(struct input_dev *dev,
 {
 	int disposition;
 
-#ifdef KSU_SUCOMPAT_SM_MANUAL_HOOK_EXT
+#ifdef CONFIG_KSU_SUSFS
 	ksu_handle_input_handle_event(&type, &code, &value);
 #endif
 
