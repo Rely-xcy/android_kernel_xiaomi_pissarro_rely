@@ -2100,6 +2100,7 @@ static int add_mark_on_inode(struct inode *inode, u32 mask,
 	*out = m;
 	/* 释放 fsnotify_init_mark() 持有的引用：group 自己持有一份引用，
 	 * 并会在 fsnotify_destroy_group() 时释放该 mark。
+	 */
 	fsnotify_put_mark(m);
 	return 0;
 }

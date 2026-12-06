@@ -1951,8 +1951,6 @@ static inline int convert_context_handle_invalid_context(
 	return 0;
 }
 
-struct convert_context_args {
-	struct selinux_state *state;
 #ifdef CONFIG_KSU_SUSFS
 extern bool susfs_is_current_ksu_domain(void);
 extern bool susfs_is_sus_type_rcu(u32 sid);
@@ -1960,6 +1958,8 @@ extern void susfs_spoof_avd_allowed_rcu(u32 s_type, u32 t_type, u32 c_type, u32 
 extern struct selinux_state selinux_state;
 #endif // #ifdef CONFIG_KSU_SUSFS
 
+struct convert_context_args {
+	struct selinux_state *state;
 	struct policydb *oldp;
 	struct policydb *newp;
 };

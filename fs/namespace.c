@@ -825,8 +825,6 @@ struct mount *__lookup_mnt(struct vfsmount *mnt, struct dentry *dentry)
 	struct hlist_head *head = m_hash(mnt, dentry);
 	struct mount *p;
 
-	hlist_for_each_entry_rcu(p, head, mnt_hash)
-		if (&p->mnt_parent->mnt == mnt && p->mnt_mountpoint == dentry)
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 	// - The hook here is needed as a temp solution to hide sus mnts for zygote_next
 	//   spawned process since it just inherits the init mount namespace, and here
@@ -841,6 +839,8 @@ struct mount *__lookup_mnt(struct vfsmount *mnt, struct dentry *dentry)
 	}
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 
+	hlist_for_each_entry_rcu(p, head, mnt_hash)
+		if (&p->mnt_parent->mnt == mnt && p->mnt_mountpoint == dentry)
 			return p;
 	return NULL;
 }

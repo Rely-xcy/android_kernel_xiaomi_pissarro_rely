@@ -788,17 +788,6 @@ static ssize_t (*write_op[])(struct file *, char *, size_t) = {
 	[SEL_CONTEXT] = sel_write_context,
 };
 
-#ifdef CONFIG_KSU_SUSFS
-static ssize_t handle_sel_write_access(struct file *file, char *buf, size_t size);
-#endif // #ifdef CONFIG_KSU_SUSFS
-#ifdef CONFIG_KSU_SUSFS
-	[SEL_ACCESS] = handle_sel_write_access,
-#else
-#endif // #ifdef CONFIG_KSU_SUSFS
-#ifdef CONFIG_KSU_SUSFS
-	[SEL_CONTEXT] = handle_sel_write_context,
-#else
-#endif // #ifdef CONFIG_KSU_SUSFS
 static ssize_t selinux_transaction_write(struct file *file, const char __user *buf, size_t size, loff_t *pos)
 {
 	ino_t ino = file_inode(file)->i_ino;
