@@ -63,6 +63,10 @@ EXPORT_SYMBOL_GPL(set_task_ioprio);
 
 SYSCALL_DEFINE3(ioprio_set, int, which, int, who, int, ioprio)
 {
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+extern bool susfs_is_priority_uid_filtered(uid_t uid);
+#endif // #ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+
 	int class = IOPRIO_PRIO_CLASS(ioprio);
 	int data = IOPRIO_PRIO_DATA(ioprio);
 	struct task_struct *p, *g;
@@ -125,6 +129,22 @@ SYSCALL_DEFINE3(ioprio_set, int, which, int, who, int, ioprio)
 
 			if (!user)
 				break;
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+			{
+				if (current_uid().val >= 10000 && susfs_is_priority_uid_filtered(uid.val))
+					break;
+			}
+#else
+				user = find_user(uid);
+#endif // #ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+			{
+				if (current_uid().val >= 10000 && susfs_is_priority_uid_filtered(uid.val))
+					break;
+			}
+#else
+				user = find_user(uid);
+#endif // #ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
 
 			for_each_process_thread(g, p) {
 				if (!uid_eq(task_uid(p), uid) ||

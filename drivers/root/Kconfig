@@ -21,14 +21,9 @@ config ROOT_KSN
     select KSU_MANUAL_HOOK
 
 config ROOT_RSS
-    bool "ReSukiSU solution support"
+    bool "BakaSU solution support (formerly ReSukiSU)"
     select KSU
     select KSU_MANUAL_HOOK
-
-config ROOT_BAKASU
-    bool "BakaSU solution support"
-    select KSU
-    select KSU_SUSFS
 
 endchoice
 
@@ -42,10 +37,6 @@ endif
 
 if ROOT_RSS
 source "drivers/root/resukisu/Kconfig"
-endif
-
-if ROOT_BAKASU
-source "drivers/root/bakasu/Kconfig"
 endif
 
 endif # ROOT

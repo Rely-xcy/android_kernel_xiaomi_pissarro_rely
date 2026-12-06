@@ -225,7 +225,7 @@ static void susfs_restore_creds(struct cred *orig_cred) {
 
 /* sus_path */
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-/* 4.14 has no DEFINE_STATIC_SRCU(); use the plain SRCU variant (same as tree's v2.2.0 port) */
+/* 4.14 无 DEFINE_STATIC_SRCU()（5.x 才引入），退回普通 SRCU 变体 */
 DEFINE_SRCU(susfs_srcu_sus_path_loop);
 static DEFINE_MUTEX(susfs_mutex_lock_sus_path);
 static LIST_HEAD(LH_SUS_PATH_LOOP);
@@ -2047,9 +2047,9 @@ static int watch_one_dir(struct watch_dir *wd)
  * synchronize_srcu on the same SRCU struct, causing a permanent deadlock).
  * Cleanup is deferred to a delayed_work that runs outside the SRCU context.
  *
- * 4.14 only has the legacy fsnotify_ops.handle_event() op (the 5.x
- * handle_inode_event op with struct qstr *file_name does not exist here),
- * so the signature below is the 4.14 one.
+ * 4.14 的 fsnotify_ops 只有 handle_event() 这个 op，5.x 的
+ * handle_inode_event()（参数含 struct qstr *file_name）在 4.14 不存在，
+ * 故下面用的是 4.14 的签名。
  */
 static int susfs_handle_sdcard_event(struct fsnotify_group *group,
 									struct inode *inode,
@@ -2098,9 +2098,8 @@ static int add_mark_on_inode(struct inode *inode, u32 mask,
 		return -EINVAL;
 	}
 	*out = m;
-	/* Drop the reference taken by fsnotify_init_mark(); the group now holds
-	 * its own reference and will free the mark on fsnotify_destroy_group().
-	 * Without this the mark (and its group ref) leak forever. */
+	/* 释放 fsnotify_init_mark() 持有的引用：group 自己持有一份引用，
+	 * 并会在 fsnotify_destroy_group() 时释放该 mark。
 	fsnotify_put_mark(m);
 	return 0;
 }
