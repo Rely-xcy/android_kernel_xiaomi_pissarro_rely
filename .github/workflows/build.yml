@@ -131,7 +131,13 @@ jobs:
           make -j"$(nproc)" O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
                CC="ccache clang" CROSS_COMPILE=$CROSS_COMPILE \
                CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
-               Image.gz
+               Image.gz 2>&1 | tee build.log
+          test "${PIPESTATUS[0]}" -eq 0 || {
+            echo "::error::kernel build failed; last errors below"
+            grep -nE 'error:|No rule to make target|undefined reference|Error [0-9]+' build.log \
+              | tail -n 25 | sed 's/^/::error::/' || true
+            exit 1
+          }
 
           echo "kernel.release = $(cat out/include/config/kernel.release)"
 
