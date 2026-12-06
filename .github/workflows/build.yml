@@ -1,0 +1,159 @@
+name: Build Hydrogen-Rely for pissarro
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Root solution variant'
+        required: true
+        default: 'bakasu'
+        type: choice
+        options:
+          - bakasu
+          - ksu
+          - ksunext
+          - resukisu
+          - vanilla
+  push:
+    branches: [ main ]
+    paths:
+      - 'fs/**'
+      - 'include/**'
+      - 'kernel/**'
+      - 'security/**'
+      - 'block/**'
+      - 'drivers/**'
+      - 'arch/arm64/configs/**'
+      - 'Makefile'
+      - '.github/workflows/build.yml'
+
+env:
+  KERNEL_NAME: Rely-XcyLoveRely
+  DEVICE: pissarro
+  # AOSP clang r563880c —— 与上游 build.sh 声明一致
+  CLANG_VERSION: clang-r563880c
+  TC_DIR: /opt/toolchains
+
+jobs:
+  build:
+    name: Build ${{ inputs.variant || 'bakasu' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout submodules explicitly (KSU needs .git)
+        run: |
+          set -e
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --recursive --depth=1
+          # BakaSU 的 Kbuild 强制要求 <ksu_dir>/../.git 存在且可 rev-list
+          for d in KernelSU KernelSU-Next ReSukiSU BakaSU; do
+            if [ ! -e "$d/.git" ]; then
+              echo "::warning:: $d lacks .git — creating local repo for BakaSU Kbuild"
+              cd "$d"
+              git init -q
+              git config user.name "ci"
+              git config user.email "ci@localhost"
+              git add -A
+              git commit -q -m "vendored snapshot"
+              cd ..
+            fi
+          done
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf \
+            ccache zip unzip python3 rsync cpio
+
+      - name: Cache AOSP clang toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TC_DIR }}
+          key: aosp-clang-${{ env.CLANG_VERSION }}
+
+      - name: Fetch AOSP clang toolchain
+        run: |
+          set -e
+          mkdir -p "$TC_DIR"
+          if [ ! -d "$TC_DIR/${{ env.CLANG_VERSION }}" ]; then
+            git clone --depth=1 --branch=android-16.0.0_r4 \
+              https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
+              "$TC_DIR/.tmp"
+            mv "$TC_DIR/.tmp/${{ env.CLANG_VERSION }}" "$TC_DIR"
+            rm -rf "$TC_DIR/.tmp"
+          fi
+          echo "$TC_DIR/${{ env.CLANG_VERSION }}/bin" >> "$GITHUB_PATH"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ github.run_id }}
+
+      - name: Build kernel
+        env:
+          VARIANT: ${{ inputs.variant || 'bakasu' }}
+        run: |
+          set -e
+          export PATH="$TC_DIR/${{ env.CLANG_VERSION }}/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          cd "$GITHUB_WORKSPACE"
+
+          make O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
+               CC="ccache clang" CROSS_COMPILE=$CROSS_COMPILE \
+               CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
+               ${DEVICE}_defconfig
+
+          ./scripts/kconfig/merge_config.sh -m -O out \
+               out/.config arch/arm64/configs/root/$VARIANT.config \
+               arch/arm64/configs/hydrogen_zram.config
+
+          make O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
+               CC="ccache clang" CROSS_COMPILE=$CROSS_COMPILE \
+               CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
+               olddefconfig
+
+          make -j"$(nproc)" O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
+               CC="ccache clang" CROSS_COMPILE=$CROSS_COMPILE \
+               CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
+               Image.gz
+
+          echo "kernel.release = $(cat out/include/config/kernel.release)"
+
+      - name: Package AnyKernel3 zip
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          VARIANT="${{ inputs.variant || 'bakasu' }}"
+          DATE=$(date '+%Y%m%d-%H%M')
+          ZIPNAME="HydrogenKernel-Rely-XcyLoveRely-${DEVICE}-${VARIANT}-${DATE}.zip"
+          git clone --depth=1 --branch=hydrogen-4.14.y \
+            https://github.com/pissarro-development/anykernel3.git anykernel3/
+          cp prebuilts/dtbo.img anykernel3/
+          cp prebuilts/dtb.img anykernel3/
+          cp out/arch/arm64/boot/Image.gz anykernel3/
+          (cd anykernel3 && zip -r9 "../$ZIPNAME" ./* -x '*.git*' README.md '*placeholder')
+          mkdir -p artifacts
+          mv "$ZIPNAME" artifacts/
+          ls -l artifacts/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydrogen-rely-${{ inputs.variant || 'bakasu' }}
+          path: artifacts/*.zip
+          retention-days: 30
