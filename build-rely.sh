@@ -73,8 +73,10 @@ echo "==> ${DEVICE}_defconfig"
 make $MAKE_ARGS "${DEVICE}_defconfig"
 
 echo "==> 合并变体配置 + zram 配置"
-./scripts/kconfig/merge_config.sh -m -O out \
-    out/.config \
+# 用 merge_cfg.py 而不是上游 merge_config.sh：
+# 上游脚本不处理 fragment 里的 '# CONFIG_X is not set' 行，
+# 而 root/*.config 正是用这种写法关闭互斥选项的。
+python3 scripts/kconfig/merge_cfg.py out/.config \
     "arch/arm64/configs/root/$VARIANT.config" \
     arch/arm64/configs/hydrogen_zram.config
 
