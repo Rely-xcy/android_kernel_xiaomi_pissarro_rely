@@ -135,15 +135,22 @@ jobs:
                Image.gz 2>&1 | tee build.log
           build_status=${PIPESTATUS[0]}
           set -e
-          test "$build_status" -eq 0 || {
-            L=$(grep -n -m1 '\*\*\*' build.log | cut -d: -f1)
+          if [ "$build_status" -ne 0 ]; then
+            echo "::error::kernel build failed (exit $build_status)"
+            # 并行构建的尾部输出多为无关 CC 行，先按错误特征挑出真正的失败点。
+            N=0
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              echo "::error::${line:0:800}"
+              N=$((N + 1))
+              [ "$N" -ge 10 ] && break
+            done <<< "$(grep -aE 'error:|Error [0-9]+|undefined reference|No rule to make target' build.log | head -n 10 | tr -d '\r')"
+            L=$(grep -an -m1 -E 'error:|Error [0-9]+|undefined reference|No rule to make target' build.log | cut -d: -f1)
             if [ -n "$L" ]; then
-              START=$((L > 20 ? L - 20 : 1))
-              CTX=$(sed -n "${START},$((L + 3))p" build.log | tr '\n' '|' | tr -d '\r')
-            else
-              CTX=$(tail -n 20 build.log | tr '\n' '|' | tr -d '\r')
+              START=$((L > 25 ? L - 25 : 1))
+              CTX=$(sed -n "${START},$((L + 5))p" build.log | tr '\n' '|' | tr -d '\r')
+              echo "::error::context: ${CTX:0:3000}"
             fi
-            echo "::error::kernel build failed: ${CTX}"
             exit 1
           }
 

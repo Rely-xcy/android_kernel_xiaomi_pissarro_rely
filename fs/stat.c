@@ -425,7 +425,7 @@ SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,
 }
 #endif
 
-#ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_KSU_MANUAL_HOOK
 extern void ksu_handle_newfstat_ret(unsigned int *fd,
 				struct stat __user **statbuf_ptr);
 #endif
@@ -438,7 +438,7 @@ SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
 	if (!error)
 		error = cp_new_stat(&stat, statbuf);
 
-#ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_KSU_MANUAL_HOOK
 	ksu_handle_newfstat_ret(&fd, &statbuf);
 #endif
 	return error;
@@ -553,7 +553,7 @@ SYSCALL_DEFINE2(lstat64, const char __user *, filename,
 	return error;
 }
 
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU_MANUAL_HOOK) && (defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_COMPAT_STAT64))
 extern void ksu_handle_fstat64_ret(unsigned long *fd,
 				struct stat64 __user **statbuf_ptr); // for 32-bit
 #endif
@@ -566,7 +566,7 @@ SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)
 	if (!error)
 		error = cp_new_stat64(&stat, statbuf);
 
-#ifdef CONFIG_KSU_SUSFS // for 32-bit
+#if defined(CONFIG_KSU_MANUAL_HOOK) && (defined(__ARCH_WANT_STAT64) || defined(__ARCH_WANT_COMPAT_STAT64)) // for 32-bit
 	ksu_handle_fstat64_ret(&fd, &statbuf);
 #endif
 	return error;
