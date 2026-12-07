@@ -152,7 +152,7 @@ jobs:
               echo "::error::context: ${CTX:0:3000}"
             fi
             exit 1
-          }
+          fi
 
           echo "kernel.release = $(cat out/include/config/kernel.release)"
 
