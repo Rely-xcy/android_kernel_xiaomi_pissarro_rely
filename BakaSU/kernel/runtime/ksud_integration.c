@@ -674,26 +674,27 @@ void ksu_handle_fstat64_ret(unsigned long *fd, struct stat64 __user **statbuf_pt
 #endif
 
 #ifdef CONFIG_KSU_SUSFS
-void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr)
+void ksu_handle_vfs_fstat(struct file *file, loff_t *kstat_size_ptr)
 {
-    struct file *file = fget(fd);
+    size_t extra;
+    loff_t new_size;
 
-    if (!file)
+    if (ksu_init_rc_hook_inactive())
         return;
 
-    if (is_init_rc(file)) {
-        size_t extra;
-        loff_t new_size;
-        pr_info("stat init.rc");
-        load_module_rc_once();
+    if (!is_init(current_cred()))
+        return;
 
-        extra = ksu_rc_len + module_rc_len;
-        new_size = *kstat_size_ptr + extra;
+    if (!file || !is_init_rc(file))
+        return;
 
-        pr_info("adding rc len: %lld -> %lld", *kstat_size_ptr, new_size);
-        *kstat_size_ptr = new_size;
-    }
-    fput(file);
+    pr_info("stat init.rc");
+    load_module_rc_once();
+    extra = ksu_rc_len + module_rc_len;
+    new_size = *kstat_size_ptr + extra;
+
+    pr_info("adding rc len: %lld -> %lld", *kstat_size_ptr, new_size);
+    *kstat_size_ptr = new_size;
 }
 #endif // #ifdef CONFIG_KSU_SUSFS
 

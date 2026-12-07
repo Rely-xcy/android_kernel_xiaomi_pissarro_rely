@@ -128,14 +128,22 @@ jobs:
                CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
                olddefconfig
 
+          set +e
           make -j"$(nproc)" O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
                CC="ccache clang" CROSS_COMPILE=$CROSS_COMPILE \
                CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
                Image.gz 2>&1 | tee build.log
-          test "${PIPESTATUS[0]}" -eq 0 || {
-            echo "::error::kernel build failed; last errors below"
-            grep -nE 'error:|No rule to make target|undefined reference|Error [0-9]+' build.log \
-              | tail -n 25 | sed 's/^/::error::/' || true
+          build_status=${PIPESTATUS[0]}
+          set -e
+          test "$build_status" -eq 0 || {
+            L=$(grep -n -m1 '\*\*\*' build.log | cut -d: -f1)
+            if [ -n "$L" ]; then
+              START=$((L > 20 ? L - 20 : 1))
+              CTX=$(sed -n "${START},$((L + 3))p" build.log | tr '\n' '|' | tr -d '\r')
+            else
+              CTX=$(tail -n 20 build.log | tr '\n' '|' | tr -d '\r')
+            fi
+            echo "::error::kernel build failed: ${CTX}"
             exit 1
           }
 
