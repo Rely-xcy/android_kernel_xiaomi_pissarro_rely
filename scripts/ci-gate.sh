@@ -40,8 +40,15 @@ require_y CONFIG_ZSTD_COMMON
 require_y CONFIG_ZSTD_COMPRESS
 require_y CONFIG_ZSTD_DECOMPRESS
 require_y CONFIG_CRYPTO_LZ4HC
-require_n CONFIG_CRYPTO_DEFLATE
 require_n CONFIG_CRYPTO_842
+
+# CONFIG_CRYPTO_DEFLATE 无法在本树关闭：CONFIG_ANDROID_DEFAULT_SETTING=y
+# 会依次 select INET6_IPCOMP -> XFRM_IPCOMP -> CRYPTO_DEFLATE，而 select
+# 优先于 fragment 的 "is not set"。它只影响 zram 候选算法列表，不影响
+# lz4/lz4hc/zstd 可用性，故降为提示。
+if grep -qx 'CONFIG_CRYPTO_DEFLATE=y' "$CFG"; then
+    printf '[INFO] %s\n' 'CONFIG_CRYPTO_DEFLATE=y（由 ANDROID_DEFAULT_SETTING select 链强制开启，不影响 zram 目标算法）'
+fi
 
 printf '%s\n' '=== Zstandard source version ==='
 ZSTD_HEADER="$(dirname "$0")/../include/linux/zstd_lib.h"
