@@ -82,11 +82,13 @@ fi
 echo "==> ${DEVICE}_defconfig"
 make "${MAKE_ARGS[@]}" "${DEVICE}_defconfig"
 
-echo "==> 合并变体配置 + zram 配置"
-./scripts/kconfig/merge_config.sh -m -O out \
+echo "==> 合并变体配置 + zram 配置 + 性能配置"
+# BusyBox 下 -m 模式不可靠（cp -T 到空 KCONFIG_CONFIG），走完整整合路径
+./scripts/kconfig/merge_config.sh -O out \
     out/.config \
     "arch/arm64/configs/root/$VARIANT.config" \
-    arch/arm64/configs/hydrogen_zram.config
+    arch/arm64/configs/hydrogen_zram.config \
+    arch/arm64/configs/hydrogen_perf.config
 
 make "${MAKE_ARGS[@]}" olddefconfig
 

@@ -117,11 +117,12 @@ jobs:
                CROSS_COMPILE_ARM32=$CROSS_COMPILE_ARM32 \
                ${DEVICE}_defconfig
 
-          # merge_config.sh 会合并 CONFIG_X=y 与 '# CONFIG_X is not set'，
-          # 后者用于明确关闭 root provider choice 中的其它选项。
-          ./scripts/kconfig/merge_config.sh -m -O out \
+          # 注意：本地/CI 均 BusyBox 环境，merge_config.sh 的 -m 模式
+          # （cp -T 到空 KCONFIG_CONFIG）不可靠，走非 -m 完整整合路径。
+          ./scripts/kconfig/merge_config.sh -O out \
                out/.config arch/arm64/configs/root/$VARIANT.config \
-               arch/arm64/configs/hydrogen_zram.config
+               arch/arm64/configs/hydrogen_zram.config \
+               arch/arm64/configs/hydrogen_perf.config
 
           make O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
                CC="ccache clang" CROSS_COMPILE=$CROSS_COMPILE \

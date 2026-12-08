@@ -32,6 +32,37 @@ done
 require_n CONFIG_KSU_TRACEPOINT_HOOK
 require_n CONFIG_KSU_MANUAL_HOOK
 
+printf '%s\n' '=== BBG anti-brick ==='
+require_y CONFIG_BBG
+if grep -qx 'CONFIG_BBG=y' "$CFG" && \
+   grep -qx 'CONFIG_LSM="lockdown,yama,loadpin,safesetid,integrity,baseband_guard,selinux,smack,tomoyo,apparmor,bpf"' "$CFG"; then
+    pass 'CONFIG_LSM 含 baseband_guard（在 selinux 前）'
+else
+    fail 'CONFIG_LSM 未含 baseband_guard 或顺序不对'
+fi
+
+printf '%s\n' '=== networking (BBR) ==='
+require_y CONFIG_TCP_CONG_ADVANCED
+require_y CONFIG_TCP_CONG_BBR
+require_y CONFIG_DEFAULT_BBR
+require_y CONFIG_NET_SCH_FQ
+if grep -qx 'CONFIG_DEFAULT_TCP_CONG="bbr"' "$CFG"; then
+    pass 'DEFAULT_TCP_CONG=bbr'
+else
+    fail 'DEFAULT_TCP_CONG 不是 bbr'
+fi
+
+printf '%s\n' '=== memory enhancements ==='
+require_y CONFIG_KSM
+require_y CONFIG_FRONTSWAP
+require_y CONFIG_ZSWAP
+require_y CONFIG_ZPOOL
+require_y CONFIG_ZSMALLOC_STAT
+require_y CONFIG_DEBUG_FS
+require_y CONFIG_SLAB_FREELIST_RANDOM
+require_y CONFIG_SLAB_FREELIST_HARDENED
+require_y CONFIG_IDLE_PAGE_TRACKING
+
 printf '%s\n' '=== zram ==='
 require_y CONFIG_ZRAM
 require_y CONFIG_ZSMALLOC
@@ -97,7 +128,9 @@ if [ -s "$MAP" ]; then
              ksu_handle_execveat ksu_handle_faccessat ksu_handle_stat \
              ksu_handle_sys_read ksu_handle_sys_reboot ksu_handle_setresuid \
              zstd_get_params zstd_compress_stream zstd_decompress_stream \
-             zstd_init_dstream; do
+             zstd_init_dstream \
+             tcp_register_congestion_control tcp_cong_list_lock \
+             ksm_scan_thread frontswap_register_ops; do
         if grep -qw "$s" "$MAP"; then pass "symbol $s"; else fail "缺少 symbol $s"; fi
     done
 fi
