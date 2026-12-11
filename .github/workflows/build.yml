@@ -1,15 +1,7 @@
-name: Build Hydrogen-Rely for pissarro
+name: Build Rely-XcyLoveRely
 
 on:
   workflow_dispatch:
-    inputs:
-      variant:
-        description: 'Root solution variant'
-        required: true
-        default: 'bakasu'
-        type: choice
-        options:
-          - bakasu
   push:
     branches: [ main ]
     paths:
@@ -30,13 +22,13 @@ on:
 env:
   KERNEL_NAME: Rely-XcyLoveRely
   DEVICE: pissarro
-  # AOSP clang r563880c —— 与上游 build.sh 声明一致
+  # Rely 构建流水线，目标配置固定为 arch/arm64/configs/rely.config
   CLANG_VERSION: clang-r563880c
   TC_DIR: /opt/toolchains
 
 jobs:
   build:
-    name: Build ${{ inputs.variant || 'bakasu' }}
+    name: Build Rely
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
@@ -47,22 +39,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Initialize local git metadata for vendored KSU sources
+      - name: Initialize local git metadata for vendored kernel sources
         run: |
           set -e
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           cd "$GITHUB_WORKSPACE"
-          # BakaSU 的 Kbuild 强制要求 <ksu_dir>/../.git 存在且可 rev-list；
-          # KSU 源码是 vendored 文件，不使用 git submodule。
+          # vendor 的 root 源码用本地最小 git 仓库满足构建期版本检查。
           for d in KernelSU KernelSU-Next BakaSU; do
             if [ ! -e "$d/.git" ]; then
-              echo "::warning:: $d lacks .git — creating local repo for BakaSU Kbuild"
+              echo "::warning:: $d lacks .git — creating local source snapshot"
               cd "$d"
               git init -q
               git config user.name "ci"
               git config user.email "ci@localhost"
               git add -A
-              git commit -q -m "vendored snapshot"
+              git commit -q -m "vendored Rely kernel source snapshot"
               cd ..
             fi
           done
@@ -101,8 +92,6 @@ jobs:
           key: ccache-${{ github.run_id }}
 
       - name: Build kernel
-        env:
-          VARIANT: ${{ inputs.variant || 'bakasu' }}
         run: |
           set -e
           export PATH="$TC_DIR/${{ env.CLANG_VERSION }}/bin:$PATH"
@@ -120,9 +109,7 @@ jobs:
           # 注意：本地/CI 均 BusyBox 环境，merge_config.sh 的 -m 模式
           # （cp -T 到空 KCONFIG_CONFIG）不可靠，走非 -m 完整整合路径。
           ./scripts/kconfig/merge_config.sh -O out \
-               out/.config arch/arm64/configs/root/$VARIANT.config \
-               arch/arm64/configs/hydrogen_zram.config \
-               arch/arm64/configs/hydrogen_perf.config
+               out/.config arch/arm64/configs/rely.config
 
           make O=out ARCH=$ARCH SUBARCH=$SUBARCH LLVM=1 LLVM_IAS=1 \
                CC="ccache clang" CROSS_COMPILE=$CROSS_COMPILE \
@@ -160,13 +147,12 @@ jobs:
       - name: Audit build outputs and required config
         run: bash scripts/ci-gate.sh out
 
-      - name: Package AnyKernel3 zip
+      - name: Package Rely AnyKernel3 zip
         run: |
           set -e
           cd "$GITHUB_WORKSPACE"
-          VARIANT="${{ inputs.variant || 'bakasu' }}"
           DATE=$(date '+%Y%m%d-%H%M')
-          ZIPNAME="HydrogenKernel-Rely-XcyLoveRely-${DEVICE}-${VARIANT}-${DATE}.zip"
+          ZIPNAME="RelyKernel-${KERNEL_NAME}-${DEVICE}-${DATE}.zip"
           git clone --depth=1 --branch=hydrogen-4.14.y \
             https://github.com/pissarro-development/anykernel3.git anykernel3/
           cp prebuilts/dtbo.img anykernel3/
@@ -177,7 +163,7 @@ jobs:
           mv "$ZIPNAME" artifacts/
           ls -l artifacts/
 
-      - name: Audit AnyKernel3 artifact
+      - name: Audit Rely AnyKernel3 artifact
         run: |
           set -euo pipefail
           ZIP=$(find artifacts -maxdepth 1 -type f -name '*.zip' -print -quit)
@@ -191,6 +177,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hydrogen-rely-${{ inputs.variant || 'bakasu' }}
+          name: rely-kernel
           path: artifacts/*.zip
           retention-days: 30

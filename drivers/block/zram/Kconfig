@@ -16,6 +16,14 @@ config ZRAM
 
 	  See Documentation/blockdev/zram.txt for more information.
 
+config ZRAM_DEFAULT_ZSTD
+	bool "Use Zstandard as the default zram compressor"
+	depends on ZRAM && CRYPTO_ZSTD
+	depends on CRYPTO_ZSTD = y || ZRAM = m
+	help
+	  Use Zstandard instead of LZO for new zram devices unless overridden
+	  through comp_algorithm before device initialization.
+
 config ZRAM_WRITEBACK
        bool "Write back incompressible or idle page to backing device"
        depends on ZRAM

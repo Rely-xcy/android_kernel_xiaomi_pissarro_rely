@@ -21,7 +21,7 @@ config ROOT_KSN
     select KSU_MANUAL_HOOK
 
 config ROOT_RSS
-    bool "BakaSU solution support (formerly ReSukiSU)"
+    bool "Rely root solution (BakaSU kernel source)"
     select KSU
     select KSU_MANUAL_HOOK
 

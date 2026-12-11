@@ -3,8 +3,8 @@
 # Rely-XcyLoveRely —— 本地构建脚本
 #
 #   用法:
-#     ./build-rely.sh bakasu [--clean]
-#     (当前门禁与默认 CI 目标均针对 BakaSU + SUSFS v2.4.0)
+#     ./build-rely.sh [--clean]
+#     (单一 Rely 配置；不再按变体切换)
 #
 #   依赖:
 #     - AOSP clang（默认从 android.googlesource.com 拉 clang-r563880c 到 ~/toolchains）
@@ -19,35 +19,27 @@ DEVICE="pissarro"
 CLANG_VERSION="clang-r563880c"
 TC_DIR="${TC_DIR:-$HOME/toolchains}"
 
-VARIANT="bakasu"
 CLEAN=false
 for a in "$@"; do
   case "$a" in
     --clean) CLEAN=true ;;
-    -*) echo "未知参数: $a"; exit 1 ;;
-    *) VARIANT="$a" ;;
+    *) echo "未知参数: $a"; exit 1 ;;
   esac
 done
 
-case "$VARIANT" in
-  bakasu) ;;
-  *) echo "此仓库当前只支持已配置门禁的 bakasu 变体；收到: $VARIANT"; exit 1 ;;
-esac
-
 SRCTREE="$(cd "$(dirname "$0")" && pwd)"
 DATE=$(date '+%Y%m%d-%H%M')
-ZIPNAME="HydrogenKernel-${KERNEL_NAME}-${DEVICE}-${VARIANT}-${DATE}.zip"
+ZIPNAME="RelyKernel-${KERNEL_NAME}-${DEVICE}-${DATE}.zip"
 
 cd "$SRCTREE"
 
-# BakaSU 的 Kbuild 会检查 BakaSU/.git 并执行 git rev-list --count。
-# 仓库内收录的是源码快照，因此本地构建时为它生成本地快照仓库。
-if [ "$VARIANT" = "bakasu" ] && [ ! -e BakaSU/.git ]; then
+# vendor 内核源码用本地最小 git 仓库满足构建期版本检查。
+if [ ! -e BakaSU/.git ]; then
   git -C BakaSU init -q
   git -C BakaSU config user.name "local-build"
   git -C BakaSU config user.email "local-build@localhost"
   git -C BakaSU add -A
-  git -C BakaSU commit -q -m "vendored BakaSU snapshot"
+  git -C BakaSU commit -q -m "vendored Rely kernel source snapshot"
 fi
 
 # ---------------------------------------------------------------- 工具链
@@ -82,18 +74,16 @@ fi
 echo "==> ${DEVICE}_defconfig"
 make "${MAKE_ARGS[@]}" "${DEVICE}_defconfig"
 
-echo "==> 合并变体配置 + zram 配置 + 性能配置"
+echo "==> 合并 Rely 统一配置"
 # BusyBox 下 -m 模式不可靠（cp -T 到空 KCONFIG_CONFIG），走完整整合路径
 ./scripts/kconfig/merge_config.sh -O out \
     out/.config \
-    "arch/arm64/configs/root/$VARIANT.config" \
-    arch/arm64/configs/hydrogen_zram.config \
-    arch/arm64/configs/hydrogen_perf.config
+    arch/arm64/configs/rely.config
 
 make "${MAKE_ARGS[@]}" olddefconfig
 
 echo "==> 关键配置确认"
-grep -E "^(CONFIG_ROOT|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_TRACEPOINT_HOOK|CONFIG_CRYPTO_(ZSTD|LZ4HC|DEFLATE|842)|CONFIG_ZRAM)" out/.config || true
+grep -E "^(CONFIG_ROOT|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_KSU_MANUAL_HOOK|CONFIG_KSU_TRACEPOINT_HOOK|CONFIG_CRYPTO_(ZSTD|LZ4|LZ4HC|842)|CONFIG_ZRAM|CONFIG_BBG|CONFIG_DEFAULT_TCP_CONG)" out/.config || true
 echo "    kernel.release = $(cat out/include/config/kernel.release)"
 
 # ---------------------------------------------------------------- 编译

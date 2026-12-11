@@ -1,5 +1,5 @@
 #!/bin/sh
-# CI 门禁：只检查当前 workflow 目标 bakasu 变体的配置和构建产物。
+# CI 门禁：检查 Rely 统一配置与构建产物。
 # 任一硬性条件失败即非零退出，后续打包步骤不会执行。
 set -eu
 OUT=${1:-out}
@@ -21,7 +21,7 @@ require_file() {
     if [ -s "$1" ]; then pass "$1 ($(wc -c < "$1") bytes)"; else fail "缺失或为空：$1"; fi
 }
 
-printf '%s\n' '=== variant / root ==='
+printf '%s\n' '=== root ==='
 for c in CONFIG_ROOT CONFIG_ROOT_RSS CONFIG_KSU CONFIG_KSU_SUSFS \
          CONFIG_KSU_SUSFS_SUS_PATH CONFIG_KSU_SUSFS_SUS_MOUNT \
          CONFIG_KSU_SUSFS_SUS_KSTAT CONFIG_KSU_SUSFS_OPEN_REDIRECT \
@@ -66,10 +66,12 @@ require_y CONFIG_IDLE_PAGE_TRACKING
 printf '%s\n' '=== zram ==='
 require_y CONFIG_ZRAM
 require_y CONFIG_ZSMALLOC
+require_y CONFIG_ZRAM_DEFAULT_ZSTD
 require_y CONFIG_CRYPTO_ZSTD
 require_y CONFIG_ZSTD_COMMON
 require_y CONFIG_ZSTD_COMPRESS
 require_y CONFIG_ZSTD_DECOMPRESS
+require_y CONFIG_CRYPTO_LZ4
 require_y CONFIG_CRYPTO_LZ4HC
 require_n CONFIG_CRYPTO_842
 

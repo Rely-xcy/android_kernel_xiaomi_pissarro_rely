@@ -45,7 +45,8 @@ static DEFINE_MUTEX(zram_index_mutex);
 
 static int zram_major;
 static struct zram *zram_devices;
-static const char *default_compressor = "lzo";
+static const char *default_compressor =
+	IS_ENABLED(CONFIG_ZRAM_DEFAULT_ZSTD) ? "zstd" : "lzo";
 
 /* Module params (documentation at end) */
 static unsigned int num_devices = 1;
