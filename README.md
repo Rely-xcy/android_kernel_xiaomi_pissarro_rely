@@ -31,6 +31,14 @@
 
 唯一功能配置：`arch/arm64/configs/rely.config`。
 
+`BakaSU/kernel/Kbuild` 会检查 `BakaSU/.git` 是否存在，缺失时直接中断构建。git 不会提交嵌套的 `.git` 目录，所以克隆仓库后先初始化 vendor 源码的本地仓库（幂等，可重复执行）：
+
+```sh
+sh scripts/init-vendor-git.sh
+```
+
+之后手动构建：
+
 ```sh
 export ARCH=arm64 SUBARCH=arm64
 export CROSS_COMPILE=aarch64-linux-gnu-

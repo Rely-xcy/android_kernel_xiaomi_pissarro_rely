@@ -34,13 +34,7 @@ ZIPNAME="RelyKernel-${KERNEL_NAME}-${DEVICE}-${DATE}.zip"
 cd "$SRCTREE"
 
 # vendor 内核源码用本地最小 git 仓库满足构建期版本检查。
-if [ ! -e BakaSU/.git ]; then
-  git -C BakaSU init -q
-  git -C BakaSU config user.name "local-build"
-  git -C BakaSU config user.email "local-build@localhost"
-  git -C BakaSU add -A
-  git -C BakaSU commit -q -m "vendored Rely kernel source snapshot"
-fi
+sh scripts/init-vendor-git.sh
 
 # ---------------------------------------------------------------- 工具链
 if [ ! -d "$TC_DIR/$CLANG_VERSION" ]; then
