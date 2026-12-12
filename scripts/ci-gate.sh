@@ -128,6 +128,8 @@ if [ -s "$MAP" ]; then
     for s in susfs_init susfs_is_current_ksu_domain susfs_is_inode_sus_kstat \
              statfs_by_dentry_wrapper calculate_f_flags_wrapper \
              susfs_is_priority_uid_filtered \
+             susfs_set_sus_path_uid_filter susfs_parse_sus_path_app_strings \
+             susfs_is_uid_allowed_for_sus_path \
              ksu_handle_execveat ksu_handle_faccessat ksu_handle_stat \
              ksu_handle_sys_read ksu_handle_sys_reboot ksu_handle_setresuid \
              zstd_get_params zstd_compress_stream zstd_decompress_stream \
