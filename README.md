@@ -25,7 +25,7 @@
 - 网络：BBR 默认拥塞控制 + fq pacing。
 - 内存：KSM（默认不激活）、zswap/frontswap/zpool、zsmalloc 统计、slab freelist 加固、idle page tracking。
 
-版本串：`4.14.357-Rely-XcyLoveRely`。
+版本串：`4.14.357-Rely-<git sha>`。
 
 ## 配置与构建
 

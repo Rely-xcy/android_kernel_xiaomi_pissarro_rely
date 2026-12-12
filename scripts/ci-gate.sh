@@ -106,7 +106,7 @@ if [ -s "$REL" ]; then
     r=$(cat "$REL")
     printf '[INFO] kernel.release=%s\n' "$r"
     case "$r" in
-        4.14.357-Rely-XcyLoveRely*) pass '版本串与用户指定值一致' ;;
+        4.14.357-Rely*) pass '版本串与用户指定值一致' ;;
         *) fail "内核版本串不符：$r" ;;
     esac
 else

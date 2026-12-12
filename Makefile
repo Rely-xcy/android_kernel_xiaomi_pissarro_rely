@@ -2,8 +2,8 @@
 VERSION = 4
 PATCHLEVEL = 14
 SUBLEVEL = 357
-# Rely-XcyLoveRely: 用户指定的版本标识，替换上游的 -Hydrogen
-EXTRAVERSION = -Rely-XcyLoveRely
+# Rely: 用户指定的版本标识，替换上游的 -Hydrogen
+EXTRAVERSION = -Rely
 NAME = Petit Gorille
 
 # *DOCUMENTATION*
