@@ -1960,12 +1960,17 @@ static void ptrace_stop(int exit_code, int why, int clear_code, siginfo_t *info)
 		 * Don't want to allow preemption here, because
 		 * sys_ptrace() needs this task to be inactive.
 		 *
+		 * Keep cgroup bookkeeping in this non-preemptible section:
+		 * cgroup_enter_frozen() drops css_set_lock with spin_unlock_irq(),
+		 * which may reschedule a TASK_TRACED task while it is still queued.
+		 * wait_task_inactive() then cannot observe it off the runqueue.
+		 *
 		 * XXX: implement read_unlock_no_resched().
 		 */
 		preempt_disable();
 		read_unlock(&tasklist_lock);
-		preempt_enable_no_resched();
 		cgroup_enter_frozen();
+		preempt_enable_no_resched();
 		freezable_schedule();
 	} else {
 		/*
