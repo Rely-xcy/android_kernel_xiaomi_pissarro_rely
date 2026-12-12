@@ -8,13 +8,17 @@ on:
       - 'crypto/**'
       - 'fs/**'
       - 'include/**'
+      - 'init/**'
       - 'lib/**'
+      - 'tools/bootconfig/**'
+      - 'Documentation/admin-guide/bootconfig.rst'
       - 'kernel/**'
       - 'security/**'
       - 'block/**'
       - 'drivers/**'
       - 'arch/arm64/configs/**'
       - 'scripts/**'
+      - 'tools/**'
       - 'build-rely.sh'
       - 'Makefile'
       - '.github/workflows/build.yml'
@@ -65,6 +69,9 @@ jobs:
             bc bison flex libssl-dev libelf-dev \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf \
             ccache zip unzip python3 rsync cpio
+
+      - name: Test bootconfig utility
+        run: make -C tools/bootconfig test
 
       - name: Cache AOSP clang toolchain
         uses: actions/cache@v4

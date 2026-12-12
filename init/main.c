@@ -25,7 +25,10 @@
 #include <linux/ioport.h>
 #include <linux/init.h>
 #include <linux/initrd.h>
+#include <linux/bootconfig.h>
+#include <linux/byteorder/generic.h>
 #include <linux/bootmem.h>
+#include <linux/memblock.h>
 #include <linux/acpi.h>
 #include <linux/console.h>
 #include <linux/nmi.h>
@@ -134,6 +137,12 @@ char __initdata boot_command_line[COMMAND_LINE_SIZE];
 char *saved_command_line;
 /* Command line for parameter parsing */
 static char *static_command_line;
+#ifdef CONFIG_BOOT_CONFIG
+static char *extra_command_line;
+static char *extra_init_args;
+static bool bootconfig_found;
+static bool initargs_found;
+#endif
 /* Command line for per-initcall parameter parsing */
 static char *initcall_command_line;
 
@@ -242,6 +251,210 @@ static int __init loglevel(char *str)
 }
 
 early_param("loglevel", loglevel);
+
+#ifdef CONFIG_BLK_DEV_INITRD
+static void * __init get_boot_config_from_initrd(u32 *_size, u32 *_csum)
+{
+	u32 size, csum;
+	char *data;
+	u32 header[2];
+	unsigned long start, footer;
+	int i;
+
+	if (!initrd_start || initrd_end <= initrd_start ||
+	    initrd_end - initrd_start < BOOTCONFIG_MAGIC_LEN + sizeof(header))
+		return NULL;
+
+	start = initrd_start;
+	footer = initrd_end - BOOTCONFIG_MAGIC_LEN;
+	data = (char *)footer;
+	for (i = 0; i < 4; i++) {
+		if (footer - start < sizeof(header))
+			break;
+		if (!memcmp(data, BOOTCONFIG_MAGIC, BOOTCONFIG_MAGIC_LEN))
+			goto found;
+		data--;
+		footer--;
+	}
+	return NULL;
+
+found:
+	memcpy(header, data - sizeof(header), sizeof(header));
+	size = le32_to_cpu(header[0]);
+	csum = le32_to_cpu(header[1]);
+	if (size > footer - start - sizeof(header)) {
+		pr_err("bootconfig size %u is greater than initrd size %lu\n",
+		       size, initrd_end - initrd_start);
+		return NULL;
+	}
+	data = (char *)(footer - sizeof(header) - size);
+
+	if (!initrd_mem_end)
+		initrd_mem_end = initrd_end;
+	initrd_end = (unsigned long)data;
+	if (_size)
+		*_size = size;
+	if (_csum)
+		*_csum = csum;
+	return data;
+}
+#else
+static void * __init get_boot_config_from_initrd(u32 *_size, u32 *_csum)
+{
+	return NULL;
+}
+#endif
+
+#ifdef CONFIG_BOOT_CONFIG
+static int __init bootconfig_setup(char *str)
+{
+	return 1;
+}
+__setup("bootconfig", bootconfig_setup);
+
+static char xbc_namebuf[XBC_KEYLEN_MAX] __initdata;
+
+static int __init xbc_snprint_cmdline(char *buf, size_t size,
+				      struct xbc_node *root)
+{
+	struct xbc_node *key, *value_node;
+	const char *value;
+	size_t total = 0, remaining;
+	char *out;
+	int ret;
+
+	xbc_node_for_each_key_value(root, key, value) {
+		ret = xbc_node_compose_key_after(root, key, xbc_namebuf,
+						 XBC_KEYLEN_MAX);
+		if (ret < 0)
+			return ret;
+		value_node = xbc_node_get_child(key);
+		if (!value_node) {
+			remaining = total < size ? size - total : 0;
+			out = buf && remaining ? buf + total : NULL;
+			ret = snprintf(out, remaining, "%s ", xbc_namebuf);
+			if (ret < 0)
+				return ret;
+			total += ret;
+			continue;
+		}
+		xbc_array_for_each_value(value_node, value) {
+			remaining = total < size ? size - total : 0;
+			out = buf && remaining ? buf + total : NULL;
+			ret = snprintf(out, remaining, "%s=\"%s\" ",
+				       xbc_namebuf, value);
+			if (ret < 0)
+				return ret;
+			total += ret;
+		}
+	}
+	return total > INT_MAX ? -EOVERFLOW : total;
+}
+
+static char * __init xbc_make_cmdline(const char *prefix)
+{
+	struct xbc_node *root;
+	char *cmdline;
+	int len, ret;
+
+	root = xbc_find_node(prefix);
+	if (!root)
+		return NULL;
+	len = xbc_snprint_cmdline(NULL, 0, root);
+	if (len <= 0)
+		return NULL;
+	cmdline = memblock_virt_alloc(len + 1, SMP_CACHE_BYTES);
+	if (!cmdline) {
+		pr_err("Failed to allocate extra bootconfig command line\n");
+		return NULL;
+	}
+	ret = xbc_snprint_cmdline(cmdline, len + 1, root);
+	if (ret < 0 || ret > len) {
+		pr_err("Failed to render extra bootconfig command line\n");
+		return NULL;
+	}
+	return cmdline;
+}
+
+static u32 __init boot_config_checksum(const unsigned char *data, u32 size)
+{
+	u32 sum = 0;
+
+	while (size--)
+		sum += *data++;
+	return sum;
+}
+
+static int __init bootconfig_params(char *param, char *value,
+				    const char *unused, void *arg)
+{
+	if (!strcmp(param, "bootconfig"))
+		bootconfig_found = true;
+	return 0;
+}
+
+static void __init setup_boot_config(const char *cmdline)
+{
+	static char tmp_cmdline[COMMAND_LINE_SIZE] __initdata;
+	const char *message;
+	char *data, *copy, *after_dashes;
+	u32 size, checksum;
+	int position, ret;
+
+	data = get_boot_config_from_initrd(&size, &checksum);
+	strlcpy(tmp_cmdline, boot_command_line, sizeof(tmp_cmdline));
+	after_dashes = parse_args("bootconfig", tmp_cmdline, NULL, 0, 0, 0,
+				  NULL, bootconfig_params);
+	if (IS_ERR(after_dashes) || !bootconfig_found)
+		return;
+	if (after_dashes)
+		initargs_found = true;
+	if (!data) {
+		pr_err("'bootconfig' found on kernel command line, but no bootconfig was found\n");
+		return;
+	}
+	if (size >= XBC_DATA_MAX) {
+		pr_err("bootconfig size %u exceeds maximum %u\n",
+		       size, XBC_DATA_MAX);
+		return;
+	}
+	if (boot_config_checksum((unsigned char *)data, size) != checksum) {
+		pr_err("bootconfig checksum failed\n");
+		return;
+	}
+	copy = memblock_virt_alloc(size + 1, SMP_CACHE_BYTES);
+	if (!copy) {
+		pr_err("Failed to allocate bootconfig data\n");
+		return;
+	}
+	memcpy(copy, data, size);
+	copy[size] = '\0';
+	ret = xbc_init(copy, &message, &position);
+	if (ret < 0) {
+		if (position < 0)
+			pr_err("Failed to initialize bootconfig: %s\n", message);
+		else
+			pr_err("Failed to parse bootconfig: %s at %d\n",
+			       message, position);
+		return;
+	}
+	pr_info("Loaded bootconfig: %u bytes, %d nodes\n", size, ret);
+	extra_command_line = xbc_make_cmdline("kernel");
+	extra_init_args = xbc_make_cmdline("init");
+}
+#else
+static void __init setup_boot_config(const char *cmdline)
+{
+	get_boot_config_from_initrd(NULL, NULL);
+}
+
+static int __init warn_bootconfig(char *str)
+{
+	pr_warn("bootconfig found but CONFIG_BOOT_CONFIG is disabled\n");
+	return 0;
+}
+early_param("bootconfig", warn_bootconfig);
+#endif
 
 /* Change NUL term back to "=", to make "param" the whole string. */
 static int __init repair_env_string(char *param, char *val,
@@ -372,13 +585,44 @@ static inline void smp_prepare_cpus(unsigned int maxcpus) { }
  */
 static void __init setup_command_line(char *command_line)
 {
-	saved_command_line =
-		memblock_virt_alloc(strlen(boot_command_line) + 1, 0);
-	initcall_command_line =
-		memblock_virt_alloc(strlen(boot_command_line) + 1, 0);
-	static_command_line = memblock_virt_alloc(strlen(command_line) + 1, 0);
-	strcpy(saved_command_line, boot_command_line);
-	strcpy(static_command_line, command_line);
+	size_t len, extra_len = 0, init_len = 0;
+
+#ifdef CONFIG_BOOT_CONFIG
+	if (extra_command_line)
+		extra_len = strlen(extra_command_line);
+	if (extra_init_args)
+		init_len = strlen(extra_init_args) + 4;
+#endif
+	len = extra_len + strlen(boot_command_line) + 1;
+	saved_command_line = memblock_virt_alloc(len + init_len,
+						 SMP_CACHE_BYTES);
+	initcall_command_line = memblock_virt_alloc(len + init_len,
+						 SMP_CACHE_BYTES);
+	static_command_line = memblock_virt_alloc(len, SMP_CACHE_BYTES);
+	if (!saved_command_line || !initcall_command_line || !static_command_line)
+		panic("%s: Failed to allocate command line buffers\n", __func__);
+#ifdef CONFIG_BOOT_CONFIG
+	if (extra_len) {
+		strcpy(saved_command_line, extra_command_line);
+		strcpy(static_command_line, extra_command_line);
+		strcpy(initcall_command_line, extra_command_line);
+	}
+#endif
+	strcpy(saved_command_line + extra_len, boot_command_line);
+	strcpy(initcall_command_line + extra_len, boot_command_line);
+	strcpy(static_command_line + extra_len, command_line);
+#ifdef CONFIG_BOOT_CONFIG
+	if (init_len) {
+		len = strlen(saved_command_line);
+		if (initargs_found)
+			saved_command_line[len++] = ' ';
+		else {
+			strcpy(saved_command_line + len, " -- ");
+			len += 4;
+		}
+		strcpy(saved_command_line + len, extra_init_args);
+	}
+#endif
 }
 
 /*
@@ -561,6 +805,11 @@ asmlinkage __visible void __init start_kernel(void)
 	page_address_init();
 	pr_notice("%s", linux_banner);
 	setup_arch(&command_line);
+	setup_boot_config(command_line);
+#ifdef CONFIG_BOOT_CONFIG
+	if (extra_command_line)
+		parse_early_options(extra_command_line);
+#endif
 	mm_init_cpumask(&init_mm);
 	setup_command_line(command_line);
 	setup_nr_cpu_ids();
@@ -582,6 +831,11 @@ asmlinkage __visible void __init start_kernel(void)
 	if (!IS_ERR_OR_NULL(after_dashes))
 		parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
 			   NULL, set_init_arg);
+#ifdef CONFIG_BOOT_CONFIG
+	if (extra_init_args)
+		parse_args("Setting extra init args", extra_init_args, NULL, 0,
+			   -1, -1, NULL, set_init_arg);
+#endif
 
 	/*
 	 * These use large bootmem allocations and must precede

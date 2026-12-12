@@ -1218,6 +1218,14 @@ source "usr/Kconfig"
 
 endif
 
+config BOOT_CONFIG
+	bool "Boot config support"
+	select BLK_DEV_INITRD
+	help
+	  Read a boot configuration appended to the initramfs image and expose
+	  its kernel and init arguments. The boot config is enabled with the
+	  "bootconfig" kernel command-line option.
+
 choice
 	prompt "Compiler optimization level"
 	default CC_OPTIMIZE_FOR_PERFORMANCE

@@ -19,6 +19,7 @@
 
 - Root：BakaSU 内核侧；管理器兼容开关来自其 Kconfig。
 - SUSFS：v2.4.0 内核侧实现及 4.14 hook 适配。
+- Bootconfig：支持 initramfs 尾部 bootconfig 区块，提供 `/proc/bootconfig` 及 SUSFS 伪装；需要 bootloader 传入带尾部区块的 initramfs，并在 kernel command line 启用 `bootconfig`。
 - 防格机：BBG LSM；`baseband_guard` 排在 `selinux` 前。
 - zram：默认 zstd，可选 lz4 / lz4hc；保留 `deflate` 仅因 IPComp 依赖链强制开启。
 - 网络：BBR 默认拥塞控制 + fq pacing。
@@ -45,6 +46,16 @@ bash scripts/ci-gate.sh out
 
 本地一键构建：`./build-rely.sh`。CI：`.github/workflows/build.yml`。产物名：`RelyKernel-Rely-XcyLoveRely-pissarro-<日期>.zip`。
 
+Bootconfig 工具构建和使用：
+
+```sh
+make -C tools/bootconfig
+# 将配置附加到 initramfs；开机参数还需包含 bootconfig
+tools/bootconfig/bootconfig -a bootconfig.conf initramfs.img
+```
+
+`bootconfig.conf` 支持的语法、尾部格式和启动要求见 `Documentation/admin-guide/bootconfig.rst`。
+
 ## 目录
 
 ```text
@@ -55,6 +66,7 @@ fs/susfs.c include/linux/susfs*  SUSFS v2.4.0 实现与头文件
 security/baseband-guard/         BBG LSM 源码
 build-rely.sh                    本地构建入口
 scripts/ci-gate.sh               产物与配置门禁
+tools/bootconfig/                 initramfs bootconfig 工具
 .github/workflows/build.yml      CI 构建与打包
 ```
 
